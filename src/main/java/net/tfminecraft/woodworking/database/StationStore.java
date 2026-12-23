@@ -100,6 +100,10 @@ public final class StationStore {
         }
     }
 
+    /**
+     * Reads every saved bench.
+     * @throws IllegalStateException when the folder cannot be read. Taken as empty, the next save would delete them all.
+     */
     public static List<WoodStation> loadAll() {
         List<WoodStation> out = new ArrayList<>();
         File dir = folder();
@@ -108,7 +112,7 @@ public final class StationStore {
             return out;
         }
         File[] files = dir.listFiles();
-        if (files == null) return out;
+        if (files == null) throw new IllegalStateException("Could not read the saved benches in " + dir);
         for (File file : files) {
             if (!file.isFile() || !file.getName().endsWith(".json")) continue;
             WoodStation station = loadFile(file);

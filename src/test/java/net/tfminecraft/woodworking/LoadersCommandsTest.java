@@ -263,6 +263,10 @@ class LoadersCommandsTest extends TestSupport {
     assertEquals(kept.getType(), again.getType());
     assertNotEquals(kept, material);
     assertNotEquals(kept.getType(), kept);
+    var hits = List.copyOf(HitLoader.get().values());
+    var types = List.copyOf(HitTypeLoader.get().values());
+    assertNotEquals(hits.get(0), hits.get(1));
+    assertNotEquals(types.get(0), types.get(1));
     assertNotNull(station.getHits().get(again));
     assertSame(station.getHits().get(kept), station.getHits().get(again));
     assertSame(station.getHitTypes().get(kept.getType()), station.getHitTypes().get(again.getType()));
@@ -277,6 +281,8 @@ class LoadersCommandsTest extends TestSupport {
     var sameMaterial = MaterialLoader.getByString(material.getId());
     assertNotSame(material, sameMaterial);
     assertNotEquals(material, kept);
+    var known = List.copyOf(MaterialLoader.get().values());
+    assertNotEquals(known.get(0), known.get(1));
     station.addMaterial(sameMaterial, null);
     assertEquals(Map.of(material, 2), station.getDepositedByMaterial());
     loaded.onDisable();

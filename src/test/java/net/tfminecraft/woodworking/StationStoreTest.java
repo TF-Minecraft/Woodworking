@@ -146,7 +146,7 @@ class StationStoreTest extends TestSupport {
   }
 
   @Test
-  void failedWritesAndDirectoryListingDoNotCrash() throws Exception {
+  void failedWritesDoNotCrashAndAnUnreadableFolderIsNotEmpty() throws Exception {
     var p = project();
     var loc = new Location(server.addSimpleWorld("world"), 1, 2, 3);
     Files.createDirectories(StationStore.fileFor(loc).toPath());
@@ -155,7 +155,8 @@ class StationStoreTest extends TestSupport {
     Files.delete(StationStore.folder().toPath());
     Files.writeString(StationStore.folder().toPath(), "not a directory");
     StationStore.saveAll(null);
-    assertTrue(StationStore.loadAll().isEmpty());
+    // Never read as "no benches", because the next save would then delete them all.
+    assertThrows(IllegalStateException.class, StationStore::loadAll);
   }
 
   @Test
