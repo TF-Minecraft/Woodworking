@@ -273,7 +273,13 @@ class LoadersCommandsTest extends TestSupport {
           .when(net.tfminecraft.woodworking.database.StationStore::loadAll)
           .thenThrow(new IllegalStateException("unreadable"));
       Files.writeString(projects, materials);
+      var settings = data.resolve("config.yml");
+      var before = Files.readString(settings);
+      var used = List.of(Cache.station, Cache.brandingTool, Cache.permission);
+      Files.writeString(settings, "station: v.barrel\nbranding-tool: m.tools.other\npermission: other\n");
       assertThrows(IllegalStateException.class, loaded::reload);
+      assertEquals(used, List.of(Cache.station, Cache.brandingTool, Cache.permission));
+      Files.writeString(settings, before);
     }
     sameObjects.run();
     loaded.onDisable();

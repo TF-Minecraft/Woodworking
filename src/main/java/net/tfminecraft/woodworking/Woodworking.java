@@ -7,6 +7,7 @@ import java.util.Map;
 
 import org.bukkit.plugin.java.JavaPlugin;
 
+import net.tfminecraft.woodworking.cache.Cache;
 import net.tfminecraft.woodworking.command.CommandManager;
 import net.tfminecraft.woodworking.loader.CategoryLoader;
 import net.tfminecraft.woodworking.loader.ConfigLoader;
@@ -73,7 +74,7 @@ public class Woodworking extends JavaPlugin {
 
     /**
      * Benches in memory are only replaced once everything else was read. A reload that fails keeps them, and puts back
-     * the projects, hits and materials they were made with, because the counts on a bench belong to those objects.
+     * the settings, projects, hits and materials they were made with, because the counts on a bench belong to those objects.
      */
     public void reload() {
         Texts.reload();
@@ -81,12 +82,18 @@ public class Woodworking extends JavaPlugin {
         List<Runnable> previous = List.of(remember(HitTypeLoader.get()), remember(HitLoader.get()),
                 remember(MaterialLoader.get()), remember(MaterialTypeLoader.get()), remember(CategoryLoader.get()),
                 remember(ProjectLoader.get()), remember(QualityLoader.get()));
+        String station = Cache.station;
+        String brandingTool = Cache.brandingTool;
+        String permission = Cache.permission;
         try {
             reloadConfig();
             loadConfigs();
             stations.loadPersisted();
         } catch (RuntimeException failed) {
             previous.forEach(Runnable::run);
+            Cache.station = station;
+            Cache.brandingTool = brandingTool;
+            Cache.permission = permission;
             throw failed;
         }
     }
