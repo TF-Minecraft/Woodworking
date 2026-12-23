@@ -235,6 +235,8 @@ class LoadersCommandsTest extends TestSupport {
     var world = server.addSimpleWorld("world");
     var station = loaded.getStations().getOrCreate(new Location(world, 1, 2, 3));
     station.setProject(ProjectLoader.get().values().iterator().next());
+    var material = station.getProject().getRecipe().keySet().iterator().next();
+    station.addMaterial(material, null);
     loaded.onDisable();
     var file = data.resolve("data/stations/world_1_2_3.json");
     var saved = Files.readString(file);
@@ -253,6 +255,17 @@ class LoadersCommandsTest extends TestSupport {
     assertThrows(RuntimeException.class, loaded::reload);
     loaded.onDisable();
     assertEquals(saved, Files.readString(file));
+    // Hits were read again before it stopped. The kept bench counts them with those it already had.
+    var kept = station.getProject().getHits().keySet().iterator().next();
+    var again = HitLoader.getByString(kept.getId());
+    assertNotSame(kept, again);
+    assertEquals(kept, again);
+    assertEquals(kept.getType(), again.getType());
+    assertNotEquals(kept, material);
+    assertNotEquals(kept.getType(), kept);
+    assertNotNull(station.getHits().get(again));
+    assertSame(station.getHits().get(kept), station.getHits().get(again));
+    assertSame(station.getHitTypes().get(kept.getType()), station.getHitTypes().get(again.getType()));
     try (var store = mockStatic(net.tfminecraft.woodworking.database.StationStore.class)) {
       store
           .when(net.tfminecraft.woodworking.database.StationStore::loadAll)
@@ -260,8 +273,14 @@ class LoadersCommandsTest extends TestSupport {
       Files.writeString(projects, materials);
       assertThrows(IllegalStateException.class, loaded::reload);
     }
+    // The materials were read again here, and the kept bench still knows the ones it holds.
+    var sameMaterial = MaterialLoader.getByString(material.getId());
+    assertNotSame(material, sameMaterial);
+    assertNotEquals(material, kept);
+    station.addMaterial(sameMaterial, null);
+    assertEquals(Map.of(material, 2), station.getDepositedByMaterial());
     loaded.onDisable();
-    assertEquals(saved, Files.readString(file));
+    assertTrue(Files.readString(file).contains("\"" + material.getId() + "\": 2"));
     loaded.reload();
     assertTrue(loaded.getStations().get(station.getLoc()).hasProject());
   }
