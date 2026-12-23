@@ -36,6 +36,7 @@ public class Woodworking extends JavaPlugin {
         plugin = this;
 
         createFolders();
+        Texts.load(this);
         createConfigs();
         loadConfigs();
 
@@ -67,9 +68,10 @@ public class Woodworking extends JavaPlugin {
         configLoader.load(new File(getDataFolder(), "config.yml"));
     }
 
+    /** Benches in memory are only replaced once everything else was read, so a reload that fails keeps them. */
     public void reload() {
+        Texts.reload();
         stations.flush(true);
-        stations.clear();
         reloadConfig();
         loadConfigs();
         stations.loadPersisted();

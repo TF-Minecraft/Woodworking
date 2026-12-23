@@ -8,7 +8,7 @@ import io.lumine.mythic.lib.api.item.NBTItem;
 import java.util.*;
 import net.tfminecraft.tlibs.TLibs;
 import net.tfminecraft.tlibs.objects.api.BlockAPI;
-import net.tfminecraft.woodworking.command.Permissions;
+import net.tfminecraft.tlibs.feedback.*;
 import net.tfminecraft.woodworking.cache.Cache;
 import net.tfminecraft.woodworking.database.*;
 import net.tfminecraft.woodworking.gui.InventoryManager;
@@ -134,8 +134,14 @@ class StationManagerTest extends TestSupport {
     assertEquals(1, manager.getStations().size());
     assertSame(s, manager.getMap().get(loc));
     try (var store = mockStatic(StationStore.class)) {
-      manager.flush(false);
+      manager.markDirty();
+      manager.flush(true);
       store.verifyNoInteractions();
+      manager.loadPersisted();
+      assertNull(manager.get(loc));
+      manager.put(s);
+      manager.flush(false);
+      store.verify(() -> StationStore.saveAll(any()), never());
       manager.markDirty();
       manager.flush(false);
       manager.flush(true);
@@ -174,7 +180,7 @@ class StationManagerTest extends TestSupport {
     e = event(Action.RIGHT_CLICK_BLOCK);
     manager.onInteract(e);
     manager.onInteract(e);
-    verify(p).sendMessage(Permissions.NOT_SKILLED);
+    assertEquals(List.of("You are not skilled enough to work wood."), read(p));
     Cache.permission = null;
     manager.onInteract(e);
     verify(p, never()).openInventory(any(Inventory.class));
@@ -195,6 +201,7 @@ class StationManagerTest extends TestSupport {
     click(Action.RIGHT_CLICK_BLOCK);
     assertEquals(2, wood.getAmount());
     assertEquals(1, s.getDeposited().size());
+    sent.assertSent(p, MessageType.PROGRESS, "Added oak | Wood Materials: 1/1");
     var other = new WoodMaterial("metal", config("path: v.iron_ingot\ntype: metal"));
     MaterialLoader.get().put("metal", other);
     var iron = item(Material.IRON_INGOT);
@@ -203,8 +210,11 @@ class StationManagerTest extends TestSupport {
     click(Action.RIGHT_CLICK_BLOCK);
     assertEquals(2, s.getDeposited().size());
     hand(item(Material.STICK), true);
+    sent.clear();
     click(Action.RIGHT_CLICK_BLOCK);
-    verify(p).sendMessage("§7Project: chair");
+    assertEquals(
+        List.of("Project: chair", "■ Wood Materials: 1/1", "■ Metal Materials: 1/0"),
+        read(p).subList(0, 3));
     var knife = item(Material.IRON_AXE);
     hand(knife, false);
     click(Action.LEFT_CLICK_BLOCK);
@@ -215,16 +225,17 @@ class StationManagerTest extends TestSupport {
     when(nbt.getString("MMOITEMS_ITEM_ID")).thenReturn("KNIFE");
     click(Action.LEFT_CLICK_BLOCK);
     assertTrue(s.hitsDone());
+    sent.assertSent(p, MessageType.PROGRESS, "+1 cut | cut hits: 1/1");
     var untyped = new CraftingHit("none", config("tool: TOOL.BAD"));
     HitLoader.get().put("none", untyped);
     when(nbt.getString("MMOITEMS_ITEM_ID")).thenReturn("BAD");
     click(Action.LEFT_CLICK_BLOCK);
-    verify(p).sendMessage(contains("cannot work the piece"));
+    sent.assertSent(p, MessageType.DENIED, "You cannot work the piece with that tool");
     var empty = new WoodStation(loc, project);
     manager.put(empty);
     when(nbt.getString("MMOITEMS_ITEM_ID")).thenReturn("KNIFE");
     click(Action.LEFT_CLICK_BLOCK);
-    verify(p).sendMessage("§cYou have to add all the items before working");
+    sent.assertSent(p, MessageType.DENIED, "You have to add all the items before working");
   }
 
   @Test
@@ -236,15 +247,17 @@ class StationManagerTest extends TestSupport {
     s.hit(cut);
     hand(item(Material.STICK), true);
     click(Action.RIGHT_CLICK_BLOCK);
-    var order = inOrder(p);
-    order.verify(p).sendMessage("§7Project: chair");
-    order.verify(p).sendMessage("§7Hits done:");
-    order.verify(p).sendMessage("cut§7: §e1");
-    order.verify(p).sendMessage("saw§7: §e0");
-    order.verify(p).sendMessage("§7Total: §e1");
-    order.verify(p).sendMessage("§7Left-click branding to finish");
-    order.verify(p).sendMessage(contains("to cancel the project"));
-    verify(p, never()).sendMessage("cut§7: §e1/1");
+    assertEquals(
+        List.of(
+            "Project: chair",
+            "■ Wood Materials: 1/1",
+            "Hits done:",
+            "■ cut: 1",
+            "■ saw: 0",
+            "■ Total: 1",
+            "Left-click with the branding tool to finish.",
+            "Shift + left-click with the branding tool to cancel the project!"),
+        read(p));
   }
 
   @Test
@@ -255,31 +268,31 @@ class StationManagerTest extends TestSupport {
     click(Action.LEFT_CLICK_BLOCK);
     var s = station();
     click(Action.LEFT_CLICK_BLOCK);
-    verify(p).sendMessage(contains("all the items before finishing"));
+    sent.assertSent(p, MessageType.DENIED, "You have to add all the items before finishing");
     s.addMaterial(oak, item(Material.OAK_LOG));
     click(Action.LEFT_CLICK_BLOCK);
-    verify(p).sendMessage(contains("all the hits before finishing"));
+    sent.assertSent(p, MessageType.DENIED, "You need to complete all the hits before finishing");
     s.hit(cut);
     click(Action.LEFT_CLICK_BLOCK);
     assertSame(s, manager.get(loc));
+    sent.assertSent(p, MessageType.ERROR, "Could not create that item. Contact staff.");
+    sent.clear();
     when(api.getCreator().getItemFromPath("v.chest")).thenReturn(item(Material.CHEST));
     click(Action.LEFT_CLICK_BLOCK);
     assertNull(manager.get(loc));
     verify(world)
         .dropItemNaturally(any(Location.class), argThat(x -> x.getType() == Material.CHEST));
-    verify(p).sendMessage("§7Hits: §e100%");
-    verify(p).sendMessage("§7Total: §e100%");
-    verify(p, never()).sendMessage(startsWith("§7Quality: "));
+    assertEquals(Set.of(Channel.TITLE), sent.all().getFirst().message().channels());
+    assertEquals(
+        List.of("You made a chair", "Recipe: 100%", "Hits: 100%", "Total: 100%"), read(p));
     s = station();
     s.addMaterial(oak, item(Material.OAK_LOG));
     s.hit(cut);
     s.hit(cut);
     click(Action.LEFT_CLICK_BLOCK);
     assertNull(manager.get(loc));
-    verify(p).sendTitle(eq("§cThe craft failed"), contains("was ruined"), eq(5), eq(40), eq(10));
-    verify(p, times(2)).sendMessage("§7Recipe: §e100%");
-    verify(p).sendMessage("§7Hits: §e0%");
-    verify(p).sendMessage("§7Total: §e0%");
+    assertEquals(Set.of(Channel.TITLE), sent.all().getFirst().message().channels());
+    assertEquals(List.of("The craft failed", "Recipe: 100%", "Hits: 0%", "Total: 0%"), read(p));
     s = station();
     s.addMaterial(oak, item(Material.OAK_LOG));
     when(p.isSneaking()).thenReturn(true);
@@ -287,6 +300,7 @@ class StationManagerTest extends TestSupport {
         .thenAnswer(i -> new HashMap<>(Map.of(0, (ItemStack) i.getArgument(0))));
     click(Action.LEFT_CLICK_BLOCK);
     assertNull(manager.get(loc));
+    assertEquals(List.of("Project cancelled."), read(p));
     verify(world, atLeastOnce())
         .dropItemNaturally(any(Location.class), argThat(x -> x.getType() == Material.OAK_LOG));
   }
@@ -339,9 +353,12 @@ class StationManagerTest extends TestSupport {
     var view = mock(InventoryView.class);
     var e = mock(InventoryClickEvent.class);
     when(e.getView()).thenReturn(view);
-    when(view.getTitle()).thenReturn("other");
+    // MockBukkit has no getHolder(false), so the menu is a mock.
+    var top = mock(Inventory.class);
+    when(view.getTopInventory()).thenReturn(top);
     manager.onMenuClick(e);
-    when(view.getTitle()).thenReturn(InventoryManager.CATEGORY_TITLE);
+    verify(e, never()).setCancelled(true);
+    when(top.getHolder(false)).thenReturn(mock(InventoryManager.Menu.class));
     when(e.getWhoClicked()).thenReturn(mock(HumanEntity.class));
     manager.onMenuClick(e);
     when(e.getWhoClicked()).thenReturn(p);
@@ -375,23 +392,24 @@ class StationManagerTest extends TestSupport {
     meta.getPersistentDataContainer()
         .set(InventoryManager.projectKey(), PersistentDataType.STRING, "missing");
     icon.setItemMeta(meta);
-    when(view.getTitle()).thenReturn(InventoryManager.PROJECT_TITLE);
     manager.onMenuClick(e);
     meta.getPersistentDataContainer()
         .set(InventoryManager.projectKey(), PersistentDataType.STRING, "chair");
     icon.setItemMeta(meta);
+    sent.clear();
     manager.onMenuClick(e);
-    verify(p).sendMessage(contains("no longer available"));
+    assertEquals(List.of("That bench is no longer available."), read(p));
     click(Action.RIGHT_CLICK_BLOCK);
     manager.onMenuClick(e);
     assertSame(project, manager.get(loc).getProject());
+    assertEquals(List.of("Selected chair as the current woodworking project."), read(p));
     var f = StationManager.class.getDeclaredField("openMenu");
     f.setAccessible(true);
     @SuppressWarnings("unchecked")
     var menus = (Map<UUID, WoodStation>) f.get(manager);
     menus.put(p.getUniqueId(), manager.get(loc));
     manager.onMenuClick(e);
-    verify(p).sendMessage(contains("already has a project"));
+    assertTrue(read(p).getFirst().startsWith("This bench already has a project."));
     menus.put(UUID.randomUUID(), new WoodStation(new Location(world, 9, 2, 3)));
     manager.remove(loc);
     assertEquals(1, menus.size());
@@ -453,7 +471,7 @@ class StationManagerTest extends TestSupport {
       if ("ia.bad".equals(path)) assertTrue(station.hasProject());
       else assertFalse(station.hasProject());
     }
-    verify(p, times(3)).sendMessage("§7Quality: Good");
+    assertEquals(3, Collections.frequency(read(p), "Quality: Good"));
     var detached = new WoodStation(new Location(null, 1, 2, 3), project);
     invoke(manager, "failCraft", method, p, detached);
     assertFalse(detached.hasProject());

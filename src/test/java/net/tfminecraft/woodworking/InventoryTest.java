@@ -48,6 +48,8 @@ class InventoryTest extends TestSupport {
             .getItemMeta()
             .getPersistentDataContainer()
             .get(InventoryManager.categoryKey(), org.bukkit.persistence.PersistentDataType.STRING));
+    assertEquals(List.of(" ", "Contains 0 entries"), lore(inv.getItem(0)));
+    assertSame(inv, assertInstanceOf(InventoryManager.Menu.class, inv.getHolder()).getInventory());
   }
 
   @Test
@@ -69,10 +71,14 @@ class InventoryTest extends TestSupport {
     assertEquals(Material.ARROW, inv.getItem(53).getType());
     assertEquals(
         45, Arrays.stream(inv.getContents()).filter(x -> x.getType() == Material.CHEST).count());
-    assertTrue(inv.getItem(0).getItemMeta().getLore().getFirst().contains("2"));
+    assertEquals(
+        List.of("Requires 2 Wood Materials", " ", "Requires 1 Cut hits"), lore(inv.getItem(0)));
+    assertEquals("Next", plain(inv.getItem(53).getItemMeta().displayName()));
+    assertInstanceOf(InventoryManager.Menu.class, inv.getHolder());
     m.openProjects(p, cat, 1);
     inv = p.getOpenInventory().getTopInventory();
     assertEquals(Material.ARROW, inv.getItem(45).getType());
+    assertEquals("Previous", plain(inv.getItem(45).getItemMeta().displayName()));
     assertEquals(Material.GRAY_STAINED_GLASS_PANE, inv.getItem(53).getType());
     m.openProjects(p, new WoodCategory("empty", config("")), 0);
     assertEquals(

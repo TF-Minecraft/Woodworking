@@ -8,11 +8,15 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 
+import net.kyori.adventure.text.Component;
 import net.tfminecraft.tlibs.TLibs;
+import net.tfminecraft.tlibs.feedback.Arg;
+import net.tfminecraft.woodworking.Texts;
 import net.tfminecraft.woodworking.Woodworking;
 import net.tfminecraft.woodworking.hit.HitType;
 import net.tfminecraft.woodworking.loader.CategoryLoader;
@@ -23,8 +27,20 @@ import net.tfminecraft.woodworking.utils.Log;
 
 public class InventoryManager {
 
-    public static final String CATEGORY_TITLE = "§8Woodworking";
-    public static final String PROJECT_TITLE = "§8Projects";
+    /** Marks this plugin's menus, so clicks in them are recognised whatever their titles say. */
+    public static final class Menu implements InventoryHolder {
+
+        private final Inventory inventory;
+
+        Menu(int size, String title) {
+            inventory = Woodworking.plugin.getServer().createInventory(this, size, Texts.title(title));
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return inventory;
+        }
+    }
 
     public static final int PAGE_SIZE = 45;
     private static final int PREV_SLOT = 45;
@@ -45,7 +61,7 @@ public class InventoryManager {
     // Keep the existing legacy text representation, formatting, and exact-string comparisons.
     @SuppressWarnings("deprecation")
     public void openCategories(Player player) {
-        Inventory inv = Woodworking.plugin.getServer().createInventory(null, 27, CATEGORY_TITLE);
+        Inventory inv = new Menu(27, "menu.categories").getInventory();
         int slot = 0;
         for (WoodCategory category : CategoryLoader.get().values()) {
             ItemStack icon = iconFromPath(category.getItem(), "category " + category.getId());
@@ -53,10 +69,10 @@ public class InventoryManager {
             ItemMeta meta = icon.getItemMeta();
             if (meta == null) continue;
             meta.setDisplayName(category.getName());
-            List<String> lore = new ArrayList<>();
-            lore.add(" ");
-            lore.add("§7Contains §6" + category.getProjects().size() + " §7entries");
-            meta.setLore(lore);
+            List<Component> lore = new ArrayList<>();
+            lore.add(Component.text(" "));
+            lore.addAll(Texts.lore("menu.category-size", Arg.text("count", category.getProjects().size())));
+            meta.lore(lore);
             meta.getPersistentDataContainer().set(categoryKey(), PersistentDataType.STRING, category.getId());
             icon.setItemMeta(meta);
             if (slot < inv.getSize()) {
@@ -68,11 +84,9 @@ public class InventoryManager {
         player.openInventory(inv);
     }
 
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
     public void openProjects(Player player, WoodCategory category, int page) {
         if (page < 0) page = 0;
-        Inventory inv = Woodworking.plugin.getServer().createInventory(null, 54, PROJECT_TITLE);
+        Inventory inv = new Menu(54, "menu.projects").getInventory();
 
         int visible = 0;
         int start = page * PAGE_SIZE;
@@ -87,10 +101,10 @@ public class InventoryManager {
         }
 
         if (page > 0) {
-            inv.setItem(PREV_SLOT, pageButton("§ePrevious", category.getId(), page - 1));
+            inv.setItem(PREV_SLOT, pageButton(Texts.get("menu.previous-page").item(), category.getId(), page - 1));
         }
         if (visible > end) {
-            inv.setItem(NEXT_SLOT, pageButton("§eNext", category.getId(), page + 1));
+            inv.setItem(NEXT_SLOT, pageButton(Texts.next(), category.getId(), page + 1));
         }
 
         fillEmpty(inv);
@@ -103,26 +117,26 @@ public class InventoryManager {
         ItemMeta meta = icon.getItemMeta();
         if (meta == null) return icon;
         meta.setDisplayName(project.getName());
-        List<String> lore = new ArrayList<>();
+        List<Component> lore = new ArrayList<>();
         for (Map.Entry<String, Integer> e : project.getMaterialsByType().entrySet()) {
-            lore.add("§7Requires §a" + e.getValue() + " " + MaterialTypeLoader.display(e.getKey()));
+            lore.addAll(Texts.lore("menu.needs-material", Arg.text("amount", e.getValue()),
+                    Texts.name("material", MaterialTypeLoader.display(e.getKey()))));
         }
-        lore.add(" ");
+        lore.add(Component.text(" "));
         for (Map.Entry<HitType, Integer> e : project.getHitsByType().entrySet()) {
-            lore.add("§7Requires §a" + e.getValue() + " " + e.getKey().getName() + " §7hits");
+            lore.addAll(Texts.lore("menu.needs-hits", Arg.text("amount", e.getValue()),
+                    Texts.name("group", e.getKey().getName())));
         }
-        meta.setLore(lore);
+        meta.lore(lore);
         meta.getPersistentDataContainer().set(projectKey(), PersistentDataType.STRING, project.getId());
         icon.setItemMeta(meta);
         return icon;
     }
 
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
-    private ItemStack pageButton(String name, String categoryId, int page) {
+    private ItemStack pageButton(Component name, String categoryId, int page) {
         ItemStack item = new ItemStack(Material.ARROW);
         ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(name);
+        meta.displayName(name);
         meta.getPersistentDataContainer().set(categoryKey(), PersistentDataType.STRING, categoryId);
         meta.getPersistentDataContainer().set(pageKey(), PersistentDataType.INTEGER, page);
         item.setItemMeta(meta);
