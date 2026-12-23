@@ -3,14 +3,12 @@ package net.tfminecraft.woodworking.command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
+import net.tfminecraft.woodworking.Texts;
 import net.tfminecraft.woodworking.cache.Cache;
 
 public final class Permissions {
 
     public static final String ADMIN = "woodworking.admin";
-
-    /** Shown when a player without the woodworking profession tries to use a bench. */
-    public static final String NOT_SKILLED = "§cYou are not skilled enough to work wood.";
 
     private Permissions() {
     }
@@ -28,13 +26,18 @@ public final class Permissions {
 
     public static boolean requireAdmin(CommandSender sender) {
         if (isAdmin(sender)) return true;
-        sender.sendMessage("§cYou do not have access to this command!");
+        Texts.send(sender, "command.no-permission");
         return false;
+    }
+
+    /** Tells a player without the woodworking profession that they cannot use a bench. */
+    public static void tellNotSkilled(Player player) {
+        Texts.send(player, "bench.not-skilled");
     }
 
     public static boolean requireUse(Player player) {
         if (canUse(player)) return true;
-        player.sendMessage(NOT_SKILLED);
+        tellNotSkilled(player);
         return false;
     }
 }

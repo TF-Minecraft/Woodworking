@@ -17,6 +17,12 @@ Woodworking turns furniture production into a practical workshop activity. Playe
 
 Players need to know their chosen design: the bench accepts materials and tool actions even when they do not match it. A completed attempt produces furniture only when the recipe is correct; a wrong mix ruins the project. Either way, finishing shows the Recipe, Hits and Total percents, like the other crafting stations. Cancelling unfinished work returns its materials. See the project guide for the full workbench rules.
 
+## Requirements
+
+Needs **TLibs 2.9.1 or newer** (builds pin 2.9.1). The plugin does not start on an older TLibs, and `plugin.yml` cannot declare a minimum version, so update TLibs before or together with this plugin.
+
+Player and staff texts can be changed in `plugins/Woodworking/messages.yml`; `messages-default.yml` beside it lists them all.
+
 ## Documentation
 
 [Project documentation](https://github.com/TF-Minecraft/Docs/blob/main/projects/Woodworking/README.md)

@@ -116,21 +116,33 @@ class LoadersCommandsTest extends TestSupport {
     assertNull(c.onTabComplete(sender, cmd, "w", new String[0]));
     when(cmd.getName()).thenReturn("woodworking");
     assertTrue(c.onTabComplete(sender, cmd, "w", new String[] {""}).isEmpty());
+    var help = List.of("/woodworking reload", "/woodworking select <projectId>");
     c.onCommand(sender, cmd, "w", new String[0]);
+    assertEquals(help, read(sender));
     c.onCommand(sender, cmd, "w", new String[] {"other"});
+    assertEquals(help, read(sender));
     c.onCommand(sender, cmd, "w", new String[] {"reload"});
     c.onCommand(sender, cmd, "w", new String[] {"select"});
+    assertEquals(Collections.nCopies(2, "You do not have access to this command!"), read(sender));
     when(sender.hasPermission(Permissions.ADMIN)).thenReturn(true);
     c.onCommand(sender, cmd, "w", new String[] {"reload"});
     verify(plugin).reload();
+    var report = read(sender);
+    assertEquals(List.of("Reloading plugin...", "Reload complete."), report.subList(0, 2));
+    assertTrue(report.get(2).contains(" 0 projects, "), report.get(2));
+    assertEquals(3, report.size());
     c.onCommand(sender, cmd, "w", new String[] {"select"});
+    assertEquals(List.of("Only players can select a project on a bench."), read(sender));
     var p = mock(Player.class);
     Cache.permission = "woodworking.use";
     assertFalse(Permissions.requireUse(p));
+    assertEquals(List.of("You are not skilled enough to work wood."), read(p));
     when(p.hasPermission(Permissions.ADMIN)).thenReturn(true);
     assertTrue(Permissions.canUse(p));
     c.onCommand(p, cmd, "w", new String[] {"select"});
-    c.onCommand(p, cmd, "w", new String[] {"select", "missing"});
+    c.onCommand(p, cmd, "w", new String[] {"select", "<red>missing"});
+    assertEquals(
+        List.of("Usage: /woodworking select <projectId>", "Unknown project <red>missing."), read(p));
     var project = new WoodProject("chair", "furniture", config("item: v.chest"));
     ProjectLoader.get().put("chair", project);
     var manager = mock(StationManager.class);
@@ -139,12 +151,20 @@ class LoadersCommandsTest extends TestSupport {
     var block = mock(org.bukkit.block.Block.class);
     when(p.getTargetBlockExact(6)).thenReturn(block);
     c.onCommand(p, cmd, "w", new String[] {"select", "chair"});
+    assertEquals(
+        Collections.nCopies(2, "Look at a woodworking bench within 6 blocks."), read(p));
     when(manager.isWoodworkingStation(block)).thenReturn(true);
     var station = new WoodStation(new Location(null, 0, 0, 0));
     when(manager.getOrCreate(any())).thenReturn(station);
     c.onCommand(p, cmd, "w", new String[] {"select", "chair"});
     assertTrue(station.hasProject());
     c.onCommand(p, cmd, "w", new String[] {"select", "chair"});
+    assertEquals(
+        List.of(
+            "Selected chair as the current woodworking project.",
+            "This bench already has a project. Shift + left-click with the branding tool to cancel it"
+                + " first."),
+        read(p));
     verify(manager).markDirty();
     when(p.hasPermission(Permissions.ADMIN)).thenReturn(false);
     Cache.permission = null;
@@ -195,7 +215,7 @@ class LoadersCommandsTest extends TestSupport {
 
     var commands = new CommandManager();
     assertTrue(commands.onCommand(player, command, "w", new String[] {"select", "chair"}));
-    verify(player).sendMessage("§cYou do not have access to this command!");
+    assertEquals(List.of("You do not have access to this command!"), read(player));
     assertFalse(station.hasProject());
     verify(manager, never()).getOrCreate(any());
     verify(manager, never()).markDirty();
@@ -204,6 +224,68 @@ class LoadersCommandsTest extends TestSupport {
     assertTrue(commands.onCommand(player, command, "w", new String[] {"select", "chair"}));
     assertTrue(station.hasProject());
     verify(manager).markDirty();
+  }
+
+  @Test
+  void aStartOrReloadThatFailsKeepsTheSavedBenches() throws Exception {
+    for (String name : List.of("TLibs", "MMOItems", "MythicLib", "ItemsAdder"))
+      MockBukkit.createMockPlugin(name);
+    var loaded = MockBukkit.load(Woodworking.class);
+    var data = loaded.getDataFolder().toPath();
+    var world = server.addSimpleWorld("world");
+    var station = loaded.getStations().getOrCreate(new Location(world, 1, 2, 3));
+    station.setProject(ProjectLoader.get().values().iterator().next());
+    var material = station.getProject().getRecipe().keySet().iterator().next();
+    station.addMaterial(material, null);
+    loaded.onDisable();
+    var file = data.resolve("data/stations/world_1_2_3.json");
+    var saved = Files.readString(file);
+
+    // A start that stops before the benches were read is followed by onDisable, which saves.
+    var failed = new StationManager();
+    failed.markDirty();
+    failed.flush(false);
+    failed.flush(true);
+    assertEquals(saved, Files.readString(file));
+
+    // A reload that stops halfway keeps the benches in memory, so the next save writes them again.
+    var projects = data.resolve("materials.yml");
+    var materials = Files.readString(projects);
+    Files.writeString(projects, "broken: 1");
+    assertThrows(RuntimeException.class, loaded::reload);
+    loaded.onDisable();
+    assertEquals(saved, Files.readString(file));
+    // What was read before it stopped is put back, so the bench still counts the hits and materials it knows.
+    Runnable sameObjects =
+        () -> {
+          var project = station.getProject();
+          assertSame(project, ProjectLoader.getByString(project.getId()));
+          assertTrue(CategoryLoader.getByString(project.getCategoryId()).getProjects().contains(project));
+          assertSame(material, MaterialLoader.getByString(material.getId()));
+          for (var hit : project.getHits().keySet())
+            assertSame(hit, HitLoader.getByString(hit.getId()));
+          for (var type : project.getHitsByType().keySet())
+            assertSame(type, HitTypeLoader.getByString(type.getId()));
+        };
+    sameObjects.run();
+    try (var store = mockStatic(net.tfminecraft.woodworking.database.StationStore.class)) {
+      store
+          .when(net.tfminecraft.woodworking.database.StationStore::loadAll)
+          .thenThrow(new IllegalStateException("unreadable"));
+      Files.writeString(projects, materials);
+      var settings = data.resolve("config.yml");
+      var before = Files.readString(settings);
+      var used = List.of(Cache.station, Cache.brandingTool, Cache.permission);
+      Files.writeString(settings, "station: v.barrel\nbranding-tool: m.tools.other\npermission: other\n");
+      assertThrows(IllegalStateException.class, loaded::reload);
+      assertEquals(used, List.of(Cache.station, Cache.brandingTool, Cache.permission));
+      Files.writeString(settings, before);
+    }
+    sameObjects.run();
+    loaded.onDisable();
+    assertEquals(saved, Files.readString(file));
+    loaded.reload();
+    assertTrue(loaded.getStations().get(station.getLoc()).hasProject());
   }
 
   @Test
@@ -219,7 +301,24 @@ class LoadersCommandsTest extends TestSupport {
       loaded.createFolders();
       loaded.createConfigs();
       loaded.reload();
-      verify(loaded.getStations()).clear();
+      // Benches are only replaced after everything else was read, in loadPersisted itself.
+      verify(loaded.getStations(), never()).clear();
+      verify(loaded.getStations(), times(2)).loadPersisted();
+      var data = loaded.getDataFolder().toPath();
+      // A first start leaves an empty file for the server's own changes and the full list beside it.
+      assertTrue(config(Files.readString(data.resolve("messages.yml"))).getKeys(true).isEmpty());
+      assertTrue(Files.readString(data.resolve("messages-default.yml")).contains("not-skilled:"));
+      // A broken file is reported, and the texts stay as they were.
+      Files.writeString(data.resolve("messages.yml"), "bench: [\n");
+      var console = server.getConsoleSender();
+      read(console);
+      server.dispatchCommand(console, "woodworking reload");
+      var report = read(console);
+      assertEquals(5, report.size(), report.toString());
+      assertEquals("messages.yml has 1 problem(s):", report.get(3));
+      assertEquals("Project cancelled.", Texts.get("bench.cancelled").plain());
+      Files.writeString(data.resolve("messages.yml"), "");
+      Texts.reload();
       server.getScheduler().performTicks(1200);
       verify(loaded.getStations()).flush(false);
       loaded.onDisable();

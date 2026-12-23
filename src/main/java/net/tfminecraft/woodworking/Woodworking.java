@@ -1,9 +1,13 @@
 package net.tfminecraft.woodworking;
 
 import java.io.File;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 import org.bukkit.plugin.java.JavaPlugin;
 
+import net.tfminecraft.woodworking.cache.Cache;
 import net.tfminecraft.woodworking.command.CommandManager;
 import net.tfminecraft.woodworking.loader.CategoryLoader;
 import net.tfminecraft.woodworking.loader.ConfigLoader;
@@ -36,6 +40,7 @@ public class Woodworking extends JavaPlugin {
         plugin = this;
 
         createFolders();
+        Texts.load(this);
         createConfigs();
         loadConfigs();
 
@@ -67,12 +72,39 @@ public class Woodworking extends JavaPlugin {
         configLoader.load(new File(getDataFolder(), "config.yml"));
     }
 
+    /**
+     * Benches in memory are only replaced once everything else was read. A reload that fails keeps them, and puts back
+     * the settings, projects, hits and materials they were made with, because the counts on a bench belong to those objects.
+     */
     public void reload() {
+        Texts.reload();
         stations.flush(true);
-        stations.clear();
-        reloadConfig();
-        loadConfigs();
-        stations.loadPersisted();
+        List<Runnable> previous = List.of(remember(HitTypeLoader.get()), remember(HitLoader.get()),
+                remember(MaterialLoader.get()), remember(MaterialTypeLoader.get()), remember(CategoryLoader.get()),
+                remember(ProjectLoader.get()), remember(QualityLoader.get()));
+        String station = Cache.station;
+        String brandingTool = Cache.brandingTool;
+        String permission = Cache.permission;
+        try {
+            reloadConfig();
+            loadConfigs();
+            stations.loadPersisted();
+        } catch (RuntimeException failed) {
+            previous.forEach(Runnable::run);
+            Cache.station = station;
+            Cache.brandingTool = brandingTool;
+            Cache.permission = permission;
+            throw failed;
+        }
+    }
+
+    /** Returns what puts the current entries back. */
+    private static <V> Runnable remember(Map<String, V> registry) {
+        Map<String, V> entries = new LinkedHashMap<>(registry);
+        return () -> {
+            registry.clear();
+            registry.putAll(entries);
+        };
     }
 
     public StationManager getStations() {

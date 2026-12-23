@@ -25,13 +25,14 @@ import org.bukkit.persistence.PersistentDataType;
 import dev.lone.itemsadder.api.Events.FurnitureBreakEvent;
 import io.lumine.mythic.lib.api.item.NBTItem;
 import net.tfminecraft.tlibs.TLibs;
+import net.tfminecraft.tlibs.feedback.Arg;
 import net.tfminecraft.tlibs.objects.utils.IntCounter;
+import net.tfminecraft.woodworking.Texts;
 import net.tfminecraft.woodworking.cache.Cache;
 import net.tfminecraft.woodworking.command.Permissions;
 import net.tfminecraft.woodworking.database.StationStore;
 import net.tfminecraft.woodworking.gui.InventoryManager;
 import net.tfminecraft.woodworking.hit.CraftingHit;
-import net.tfminecraft.woodworking.hit.HitType;
 import net.tfminecraft.woodworking.loader.CategoryLoader;
 import net.tfminecraft.woodworking.loader.HitLoader;
 import net.tfminecraft.woodworking.loader.MaterialLoader;
@@ -55,6 +56,7 @@ public class StationManager implements Listener {
     private final HashMap<UUID, WoodStation> openMenu = new HashMap<>();
     private final InventoryManager menus = new InventoryManager();
     private boolean dirty;
+    private boolean restored;
 
     public WoodStation get(Location loc) {
         Location key = key(loc);
@@ -110,20 +112,23 @@ public class StationManager implements Listener {
         dirty = true;
     }
 
-    /** Restores benches from disk into this manager. Call after configs are loaded. */
+    /** Replaces the benches in this manager with those on disk. Call after configs are loaded. */
     public void loadPersisted() {
-        for (WoodStation station : StationStore.loadAll()) {
+        List<WoodStation> saved = StationStore.loadAll();
+        clear();
+        for (WoodStation station : saved) {
             put(station);
         }
-        dirty = false;
+        restored = true;
     }
 
     /**
-     * Writes live in-progress benches and drops leftover files.
+     * Writes live in-progress benches and drops leftover files. Does nothing until the saved benches
+     * were restored once, because a start that failed before that would delete them all.
      * @param force write even when nothing changed
      */
     public void flush(boolean force) {
-        if (!force && !dirty) return;
+        if (!restored || (!force && !dirty)) return;
         StationStore.saveAll(stations.values());
         dirty = false;
     }
@@ -153,7 +158,7 @@ public class StationManager implements Listener {
         if (!Permissions.canUse(player)) {
             e.setCancelled(true);
             if (!onCooldown(player)) {
-                player.sendMessage(Permissions.NOT_SKILLED);
+                Permissions.tellNotSkilled(player);
                 markCooldown(player);
             }
             return;
@@ -196,14 +201,9 @@ public class StationManager implements Listener {
         }
     }
 
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
     @EventHandler
     public void onMenuClick(InventoryClickEvent e) {
-        String title = e.getView().getTitle();
-        if (!title.equals(InventoryManager.CATEGORY_TITLE) && !title.equals(InventoryManager.PROJECT_TITLE)) {
-            return;
-        }
+        if (!(e.getView().getTopInventory().getHolder(false) instanceof InventoryManager.Menu)) return;
         e.setCancelled(true);
         if (!(e.getWhoClicked() instanceof Player p)) return;
         if (!Permissions.requireUse(p)) {
@@ -237,12 +237,12 @@ public class StationManager implements Listener {
 
         WoodStation station = openMenu.get(p.getUniqueId());
         if (station == null) {
-            p.sendMessage("§cThat bench is no longer available.");
+            Texts.send(p, "bench.bench-gone");
             p.closeInventory();
             return;
         }
         if (station.hasProject()) {
-            p.sendMessage("§cThis bench already has a project. SHIFT + LEFT CLICK with the branding tool to cancel first.");
+            Texts.send(p, "bench.has-project");
             p.closeInventory();
             return;
         }
@@ -250,12 +250,10 @@ public class StationManager implements Listener {
         markDirty();
         openMenu.remove(p.getUniqueId());
         p.closeInventory();
-        p.sendMessage("§aSelected " + project.getName() + " §aas the current woodworking project");
+        Texts.send(p, "bench.selected", Texts.name("project", project.getName()));
         p.playSound(p.getLocation(), Sound.BLOCK_ANVIL_PLACE, 0.8f, 2f);
     }
 
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
     private void handleRightClick(PlayerInteractEvent e) {
         Player p = e.getPlayer();
         ItemStack hand = p.getInventory().getItemInMainHand();
@@ -286,15 +284,14 @@ public class StationManager implements Listener {
         consumeOne(p);
         markDirty();
         IntCounter bucket = existing.getTypes().get(material.getType());
-        String progress = bucket.getCurrent() + "/" + bucket.getNeeded();
-        p.sendTitle("§aAdded " + material.getName(), MaterialTypeLoader.display(material.getType()) + " §e" + progress, 5, 20, 5);
+        Texts.send(p, "bench.added", Texts.name("item", material.getName()),
+                Texts.name("material", MaterialTypeLoader.display(material.getType())),
+                Arg.text("current", bucket.getCurrent()), Arg.text("needed", bucket.getNeeded()));
         playWorkFx(existing.getLoc(), Material.OAK_LOG);
         p.getWorld().playSound(existing.getLoc(), Sound.ITEM_AXE_WAX_OFF, 0.7f, 2f);
 
     }
 
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
     private void handleLeftClick(PlayerInteractEvent e) {
         Player p = e.getPlayer();
         WoodStation station = get(e.getClickedBlock().getLocation());
@@ -310,18 +307,18 @@ public class StationManager implements Listener {
                 List<ItemStack> refund = station.cancel();
                 remove(station.getLoc());
                 giveOrDrop(p, refund);
-                p.sendMessage("§cProject cancelled");
+                Texts.send(p, "bench.cancelled");
                 p.getWorld().playSound(station.getLoc(), Sound.ITEM_SHIELD_BREAK, 0.4f, 1f);
                 return;
             }
             StationFeedback finish = station.canFinish();
             if (finish == StationFeedback.LACKING_ITEMS) {
-                p.sendMessage("§cYou have to add all the items before finishing");
+                Texts.send(p, "bench.materials-missing-to-finish");
                 p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 1f, 1f);
                 return;
             }
             if (finish == StationFeedback.LACKING_HITS) {
-                p.sendMessage("§cYou need to complete all the hits before finishing");
+                Texts.send(p, "bench.hits-missing-to-finish");
                 p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 1f, 1f);
                 return;
             }
@@ -342,59 +339,57 @@ public class StationManager implements Listener {
         if (feedback == StationFeedback.SUCCESS) {
                 markDirty();
                 IntCounter typeCounter = station.getHitTypes().get(hit.getType());
-                HitType type = hit.getType();
-                String typeName = type.getName();
-                String progress = typeCounter.getCurrent() + "/" + typeCounter.getNeeded();
-                p.sendTitle("§a+1 " + hit.getName(), typeName + " §e" + progress, 5, 20, 5);
+                Texts.send(p, "bench.worked", Texts.name("hit", hit.getName()),
+                        Texts.name("group", hit.getType().getName()),
+                        Arg.text("current", typeCounter.getCurrent()), Arg.text("needed", typeCounter.getNeeded()));
                 playWorkFx(station.getLoc(), Material.OAK_PLANKS);
                 p.getWorld().playSound(station.getLoc(), Sound.BLOCK_ANVIL_USE, 0.4f, 1f);
         } else if (feedback == StationFeedback.LACKING_ITEMS) {
-                p.sendMessage("§cYou have to add all the items before working");
+                Texts.send(p, "bench.materials-missing-to-work");
                 p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 1f, 1f);
         } else {
-                p.sendMessage("§cYou cannot work the piece with that tool");
+                Texts.send(p, "bench.wrong-tool");
                 p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 1f, 1f);
         }
     }
 
     private void sendStatus(Player p, WoodStation station) {
-        p.sendMessage("§7Project: " + station.getProject().getName());
+        Texts.send(p, "status.project", Texts.name("project", station.getProject().getName()));
         for (Map.Entry<String, IntCounter> e : station.getTypes().entrySet()) {
             IntCounter c = e.getValue();
-            p.sendMessage(MaterialTypeLoader.display(e.getKey()) + "§7: §e" + c.getCurrent() + "/" + c.getNeeded());
+            Texts.send(p, "status.material", Texts.name("material", MaterialTypeLoader.display(e.getKey())),
+                    Arg.text("current", c.getCurrent()), Arg.text("needed", c.getNeeded()));
         }
         // Like the other crafting benches: each tool with the hits done, never what it needs.
-        p.sendMessage("§7Hits done:");
+        Texts.send(p, "status.hits");
         int total = 0;
         for (CraftingHit hit : HitLoader.get().values()) {
             IntCounter c = station.getHits().get(hit);
             int done = c == null ? 0 : c.getCurrent();
             total += done;
-            p.sendMessage(hit.getName() + "§7: §e" + done);
+            Texts.send(p, "status.hit", Texts.name("hit", hit.getName()), Arg.text("hits", done));
         }
-        p.sendMessage("§7Total: §e" + total);
-        p.sendMessage("§7Left-click branding to finish");
-        p.sendMessage("§cSHIFT + LEFT CLICK with the branding tool to cancel the project!");
+        Texts.send(p, "status.total", Arg.text("hits", total));
+        Texts.send(p, "status.how-to-finish");
+        Texts.send(p, "status.how-to-cancel");
     }
 
     /** The finish percents, as goldsmithing shows them, so a ruined piece still tells how close it came. */
     private void sendPercents(Player p, WoodStation station) {
         int recipe = station.getRecipePercent();
         int hits = station.getHitPercent();
-        p.sendMessage("§7Recipe: §e" + recipe + "%");
-        p.sendMessage("§7Hits: §e" + hits + "%");
-        p.sendMessage("§7Total: §e" + Math.min(recipe, hits) + "%");
+        Texts.send(p, "result.recipe", Arg.text("percent", recipe));
+        Texts.send(p, "result.hits", Arg.text("percent", hits));
+        Texts.send(p, "result.total", Arg.text("percent", Math.min(recipe, hits)));
     }
 
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
     private void completeCraft(Player p, WoodStation station) {
         WoodProject project = station.getProject();
         String path = project.getItem();
         ItemStack output = TLibs.getItemAPI().getCreator().getItemFromPath(path);
         if (output == null || output.getType().isAir() || (path != null && path.toLowerCase().startsWith("ia.") && output.getType() == Material.DIRT)) {
             Log.warn("Could not build output for project " + project.getId() + " (" + path + "). Station left intact.");
-            p.sendMessage("§cCould not create that item. Contact an administrator.");
+            Texts.sendAlways(p, "bench.not-created");
             p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 1f, 1f);
             return;
         }
@@ -407,20 +402,17 @@ public class StationManager implements Listener {
             drop.getWorld().spawnParticle(Particle.LAVA, drop, 20, 0.1, 0.2, 0.1);
         }
         Quality q = station.getQuality();
-        String qName = q == null ? "" : q.getName();
-        p.sendTitle("§aYou made a " + project.getName(), qName, 5, 40, 10);
+        Arg quality = Texts.name("quality", q == null ? "" : q.getName());
+        Texts.send(p, "result.made", Texts.name("project", project.getName()), quality);
         sendPercents(p, station);
-        if (q != null) p.sendMessage("§7Quality: " + qName);
+        if (q != null) Texts.send(p, "result.quality", quality);
         station.cancel();
         remove(station.getLoc());
     }
 
     /** A wrong recipe or hit mix destroys the work. Deposited materials are not refunded; only the percents are shown. */
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
     private void failCraft(Player p, WoodStation station) {
-        String name = station.getProject().getName();
-        p.sendTitle("§cThe craft failed", "§7" + name + " §7was ruined and the materials were lost", 5, 40, 10);
+        Texts.sendAlways(p, "result.ruined", Texts.name("project", station.getProject().getName()));
         sendPercents(p, station);
         station.cancel();
         remove(station.getLoc());

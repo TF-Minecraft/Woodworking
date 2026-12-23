@@ -1,0 +1,154 @@
+# Every text Woodworking shows to players and staff. Keys and placeholders in {braces} must stay.
+# A text set to "" is not shown, except the two marked "always shown".
+# Names of projects, categories, materials, tools and qualities come from the other config files and keep the
+# colours they have there.
+
+bench:
+  # Shown above the hotbar.
+  added:
+    type: progress
+    text: "<ready>Added</ready> <val>{item}</val><bar>{material}: <val>{current}/{needed}"
+  worked:
+    type: progress
+    text: "<ready>+1</ready> <val>{hit}</val><bar>{group} hits: <val>{current}/{needed}"
+  wrong-tool:
+    type: denied
+    text: "<text>You <denied>cannot work the piece</denied> with that tool"
+  materials-missing-to-work:
+    type: denied
+    text: "<text>You have to add <denied>all the items</denied> before working"
+  materials-missing-to-finish:
+    type: denied
+    text: "<text>You have to add <denied>all the items</denied> before finishing"
+  hits-missing-to-finish:
+    type: denied
+    text: "<text>You need to complete <denied>all the hits</denied> before finishing"
+  # Shown in chat.
+  not-skilled:
+    type: error
+    sound: none
+    text: "You are not skilled enough to work wood."
+  bench-gone:
+    type: error
+    sound: none
+    text: "That bench is no longer available."
+  has-project:
+    type: error
+    sound: none
+    text: "This bench already has a project. Shift + left-click with the branding tool to cancel it first."
+  selected:
+    type: success
+    text: "Selected <val>{project}</val> as the current woodworking project."
+  cancelled:
+    type: info
+    text: "Project cancelled."
+  # The work stays on the bench. Always shown: a blank text here falls back to this one.
+  not-created:
+    type: error
+    sound: none
+    text: "Could not create that item. Contact staff."
+
+# Right-click with the branding tool, one chat line each. Only the hits done are shown, never how many a tool needs.
+status:
+  project:
+    type: list
+    text: "<header>Project:</header> <val>{project}"
+  material:
+    type: list
+    text: "<bullet>{material}: <val>{current}/{needed}"
+  hits:
+    type: list
+    text: "<header>Hits done:"
+  hit:
+    type: list
+    text: "<bullet>{hit}: <val>{hits}"
+  total:
+    type: list
+    text: "<bullet>Total: <val>{hits}"
+  how-to-finish:
+    type: list
+    text: "<hint>Left-click</hint> with the branding tool to finish."
+  how-to-cancel:
+    type: list
+    text: "<error>Shift + left-click</error> with the branding tool to cancel the project!"
+
+# A finished or ruined piece: a title, then one chat line for each value.
+result:
+  made:
+    type: success
+    channel: title
+    text: "You made a <val>{project}"
+    subtitle: "{quality}"
+  # The materials are used up. Always shown: a blank text here falls back to this one.
+  ruined:
+    type: error
+    channel: title
+    sound: none
+    text: "The craft failed"
+    subtitle: "<text><val>{project}</val> was ruined and the materials were lost"
+  recipe:
+    type: info
+    text: "Recipe: <val>{percent}%"
+  hits:
+    type: info
+    text: "Hits: <val>{percent}%"
+  total:
+    type: info
+    text: "Total: <val>{percent}%"
+  quality:
+    type: info
+    text: "Quality: <val>{quality}"
+
+# The menus. Titles use the darker colours for light backgrounds. The "Next" button is shared by every plugin.
+menu:
+  categories: "<accent>Woodworking"
+  projects: "<accent>Projects"
+  category-size: "Contains <val>{count}</val> entries"
+  needs-material: "Requires <val>{amount}</val> {material}"
+  needs-hits: "Requires <val>{amount}</val> {group} hits"
+  previous-page: "<accent>Previous"
+
+command:
+  no-permission:
+    type: error
+    sound: none
+    text: "You do not have access to this command!"
+  help-reload:
+    type: usage
+    text: "<accent>/woodworking reload"
+  help-select:
+    type: usage
+    text: "<accent>/woodworking select <projectId>"
+  select-usage:
+    type: usage
+    text: "Usage: <accent>/woodworking select <projectId>"
+  players-only:
+    type: error
+    sound: none
+    text: "Only players can select a project on a bench."
+  unknown-project:
+    type: error
+    sound: none
+    text: "Unknown project <val>{project}</val>."
+  no-bench-in-sight:
+    type: error
+    sound: none
+    text: "Look at a woodworking bench within 6 blocks."
+
+# Staff only, with the plugin name in front.
+reload:
+  started:
+    type: staff
+    text: "Reloading plugin..."
+  done:
+    type: staff
+    text: "Reload complete."
+  loaded:
+    type: staff
+    text: "Loaded <val>{types}</val> hit types, <val>{hits}</val> hits, <val>{materials}</val> materials, <val>{categories}</val> categories, <val>{projects}</val> projects, <val>{qualities}</val> qualities."
+  problems:
+    type: staff
+    text: "<warning>messages.yml has <val>{count}</val> problem(s):"
+  problem:
+    type: staff
+    text: "<muted>{problem}"
