@@ -255,21 +255,19 @@ class LoadersCommandsTest extends TestSupport {
     assertThrows(RuntimeException.class, loaded::reload);
     loaded.onDisable();
     assertEquals(saved, Files.readString(file));
-    // Hits were read again before it stopped. The kept bench counts them with those it already had.
-    var kept = station.getProject().getHits().keySet().iterator().next();
-    var again = HitLoader.getByString(kept.getId());
-    assertNotSame(kept, again);
-    assertEquals(kept, again);
-    assertEquals(kept.getType(), again.getType());
-    assertNotEquals(kept, material);
-    assertNotEquals(kept.getType(), kept);
-    var hits = List.copyOf(HitLoader.get().values());
-    var types = List.copyOf(HitTypeLoader.get().values());
-    assertNotEquals(hits.get(0), hits.get(1));
-    assertNotEquals(types.get(0), types.get(1));
-    assertNotNull(station.getHits().get(again));
-    assertSame(station.getHits().get(kept), station.getHits().get(again));
-    assertSame(station.getHitTypes().get(kept.getType()), station.getHitTypes().get(again.getType()));
+    // What was read before it stopped is put back, so the bench still counts the hits and materials it knows.
+    Runnable sameObjects =
+        () -> {
+          var project = station.getProject();
+          assertSame(project, ProjectLoader.getByString(project.getId()));
+          assertTrue(CategoryLoader.getByString(project.getCategoryId()).getProjects().contains(project));
+          assertSame(material, MaterialLoader.getByString(material.getId()));
+          for (var hit : project.getHits().keySet())
+            assertSame(hit, HitLoader.getByString(hit.getId()));
+          for (var type : project.getHitsByType().keySet())
+            assertSame(type, HitTypeLoader.getByString(type.getId()));
+        };
+    sameObjects.run();
     try (var store = mockStatic(net.tfminecraft.woodworking.database.StationStore.class)) {
       store
           .when(net.tfminecraft.woodworking.database.StationStore::loadAll)
@@ -277,16 +275,9 @@ class LoadersCommandsTest extends TestSupport {
       Files.writeString(projects, materials);
       assertThrows(IllegalStateException.class, loaded::reload);
     }
-    // The materials were read again here, and the kept bench still knows the ones it holds.
-    var sameMaterial = MaterialLoader.getByString(material.getId());
-    assertNotSame(material, sameMaterial);
-    assertNotEquals(material, kept);
-    var known = List.copyOf(MaterialLoader.get().values());
-    assertNotEquals(known.get(0), known.get(1));
-    station.addMaterial(sameMaterial, null);
-    assertEquals(Map.of(material, 2), station.getDepositedByMaterial());
+    sameObjects.run();
     loaded.onDisable();
-    assertTrue(Files.readString(file).contains("\"" + material.getId() + "\": 2"));
+    assertEquals(saved, Files.readString(file));
     loaded.reload();
     assertTrue(loaded.getStations().get(station.getLoc()).hasProject());
   }

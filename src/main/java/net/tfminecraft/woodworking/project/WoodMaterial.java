@@ -35,15 +35,4 @@ public class WoodMaterial {
     public String getType() {
         return type;
     }
-
-    /** Equal by id, so a bench kept through a failed reload still counts a material that was read again. */
-    @Override
-    public boolean equals(Object other) {
-        return other instanceof WoodMaterial material && id.equals(material.id);
-    }
-
-    @Override
-    public int hashCode() {
-        return id.hashCode();
-    }
 }

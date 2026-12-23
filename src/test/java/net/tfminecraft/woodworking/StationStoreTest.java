@@ -157,6 +157,12 @@ class StationStoreTest extends TestSupport {
     StationStore.saveAll(null);
     // Never read as "no benches", because the next save would then delete them all.
     assertThrows(IllegalStateException.class, StationStore::loadAll);
+    var blocked = mock(File.class);
+    try (var store = mockStatic(StationStore.class, CALLS_REAL_METHODS)) {
+      store.when(StationStore::folder).thenReturn(blocked);
+      assertThrows(IllegalStateException.class, StationStore::loadAll);
+      verify(blocked).mkdirs();
+    }
   }
 
   @Test

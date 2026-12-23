@@ -107,10 +107,7 @@ public final class StationStore {
     public static List<WoodStation> loadAll() {
         List<WoodStation> out = new ArrayList<>();
         File dir = folder();
-        if (!dir.exists()) {
-            dir.mkdirs();
-            return out;
-        }
+        if (!dir.exists()) dir.mkdirs();
         File[] files = dir.listFiles();
         if (files == null) throw new IllegalStateException("Could not read the saved benches in " + dir);
         for (File file : files) {
