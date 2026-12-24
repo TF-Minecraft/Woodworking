@@ -5,10 +5,15 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.HashMap;
@@ -31,6 +36,8 @@ import com.google.gson.GsonBuilder;
 import net.tfminecraft.tlibs.objects.utils.IntCounter;
 import net.tfminecraft.woodworking.Woodworking;
 import net.tfminecraft.woodworking.hit.CraftingHit;
+import net.tfminecraft.woodworking.loader.HitLoader;
+import net.tfminecraft.woodworking.loader.MaterialLoader;
 import net.tfminecraft.woodworking.loader.ProjectLoader;
 import net.tfminecraft.woodworking.project.WoodMaterial;
 import net.tfminecraft.woodworking.project.WoodProject;
@@ -74,30 +81,36 @@ public final class StationStore {
         }
     }
 
-    /** Writes every in-progress bench and deletes JSON files that no longer match. */
-    public static void saveAll(Collection<WoodStation> stations) {
+    /**
+     * Writes every in-progress bench and deletes JSON files that no longer match.
+     * @return false when anything could not be written or deleted, so the caller tries again
+     */
+    public static boolean saveAll(Collection<WoodStation> stations) {
         File dir = folder();
         if (!dir.exists()) dir.mkdirs();
 
+        boolean complete = true;
         Set<String> keep = new HashSet<>();
         if (stations != null) {
             for (WoodStation station : stations) {
                 if (station == null || !station.hasProject() || station.getLoc() == null) continue;
                 File file = fileFor(station.getLoc());
                 keep.add(file.getName());
-                write(station, file);
+                if (!write(station, file)) complete = false;
             }
         }
 
         File[] files = dir.listFiles();
-        if (files == null) return;
+        if (files == null) return false;
         for (File file : files) {
             if (!file.isFile() || !file.getName().endsWith(".json")) continue;
             if (retained.contains(file.toPath().toAbsolutePath())) continue;
             if (!keep.contains(file.getName()) && !file.delete()) {
                 Log.warn("Failed to delete leftover station file " + file.getName());
+                complete = false;
             }
         }
+        return complete;
     }
 
     /**
@@ -106,26 +119,27 @@ public final class StationStore {
      */
     public static List<WoodStation> loadAll() {
         List<WoodStation> out = new ArrayList<>();
+        Set<Path> rejected = new HashSet<>();
         File dir = folder();
         if (!dir.exists()) dir.mkdirs();
         File[] files = dir.listFiles();
         if (files == null) throw new IllegalStateException("Could not read the saved benches in " + dir);
         for (File file : files) {
-            if (!file.isFile() || !file.getName().endsWith(".json")) continue;
+            // Not isFile(): that is also false for a file in a folder without access, which must be kept, not forgotten.
+            if (file.isDirectory() || !file.getName().endsWith(".json")) continue;
             WoodStation station = loadFile(file);
-            if (station != null) {
-                retained.remove(file.toPath().toAbsolutePath());
-                out.add(station);
-            } else {
-                retained.add(file.toPath().toAbsolutePath());
-            }
+            if (station != null) out.add(station);
+            else rejected.add(file.toPath().toAbsolutePath());
         }
+        // Only now, so a load that fails above keeps protecting the files rejected before.
+        retained.clear();
+        retained.addAll(rejected);
         return out;
     }
 
-    private static void write(WoodStation station, File file) {
+    private static boolean write(WoodStation station, File file) {
         StationData data = toData(station);
-        if (data == null) return;
+        if (data == null) return true;
         file.getParentFile().mkdirs();
         if (retained.contains(file.toPath().toAbsolutePath())) {
             try {
@@ -133,15 +147,44 @@ public final class StationStore {
             } catch (IOException ex) {
                 if (!Files.notExists(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                     Log.warn("Failed to preserve rejected station " + file.getName() + ": " + ex.getMessage());
-                    return;
+                    return false;
                 }
             }
             retained.remove(file.toPath().toAbsolutePath());
         }
-        try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
-            GSON.toJson(data, writer);
+        Path target = file.toPath();
+        try {
+            byte[] content = GSON.toJson(data).getBytes(StandardCharsets.UTF_8);
+            if (holds(target, content)) return true;
+            replace(target, content);
+            return true;
         } catch (IOException ex) {
             Log.warn("Failed to save station " + file.getName() + ": " + ex.getMessage());
+            return false;
+        }
+    }
+
+    /** The old file stays complete until the new one is, so a full disk or a crash never empties it. */
+    private static void replace(Path target, byte[] content) throws IOException {
+        Path temporary = target.resolveSibling(target.getFileName() + ".tmp");
+        try {
+            try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.CREATE,
+                    StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
+                ByteBuffer bytes = ByteBuffer.wrap(content);
+                while (bytes.hasRemaining()) channel.write(bytes);
+                channel.force(true);
+            }
+            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    private static boolean holds(Path target, byte[] content) {
+        try {
+            return Arrays.equals(content, Files.readAllBytes(target));
+        } catch (IOException missing) {
+            return false;
         }
     }
 
@@ -166,6 +209,11 @@ public final class StationStore {
         if (project == null) {
             Log.warn("Station file " + file.getName() + " unknown project '" + data.project
                     + "', leaving it on disk.");
+            return null;
+        }
+        // Without them every count on the bench would be dropped, and the next save would make that permanent.
+        if (HitLoader.get().isEmpty() || MaterialLoader.get().isEmpty()) {
+            Log.warn("Station file " + file.getName() + " not restored because no hits or materials are loaded, leaving it on disk.");
             return null;
         }
         Location loc = StationManager.key(new Location(world, data.x, data.y, data.z));

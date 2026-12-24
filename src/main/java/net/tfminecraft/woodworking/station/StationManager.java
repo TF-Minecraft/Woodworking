@@ -126,11 +126,12 @@ public class StationManager implements Listener {
      * Writes live in-progress benches and drops leftover files. Does nothing until the saved benches
      * were restored once, because a start that failed before that would delete them all.
      * @param force write even when nothing changed
+     * @return false when the save did not fully reach the disk. It stays due for the next autosave.
      */
-    public void flush(boolean force) {
-        if (!restored || (!force && !dirty)) return;
-        StationStore.saveAll(stations.values());
-        dirty = false;
+    public boolean flush(boolean force) {
+        if (!restored || (!force && !dirty)) return true;
+        dirty = !StationStore.saveAll(stations.values());
+        return !dirty;
     }
 
     public boolean isWoodworkingStation(Block block) {
