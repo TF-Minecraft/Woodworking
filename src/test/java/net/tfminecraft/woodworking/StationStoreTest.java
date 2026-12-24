@@ -329,6 +329,8 @@ class StationStoreTest extends TestSupport {
       Files.setPosixFilePermissions(
           dir, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
       assertTrue(StationStore.loadAll().isEmpty());
+      // A new project on the same bench must not end the protection.
+      assertFalse(StationStore.saveAll(List.of(station)));
     } finally {
       Files.setPosixFilePermissions(dir, permissions);
     }
