@@ -277,6 +277,10 @@ class LoadersCommandsTest extends TestSupport {
       var before = Files.readString(settings);
       var used = List.of(Cache.station, Cache.brandingTool, Cache.permission);
       Files.writeString(settings, "station: v.barrel\nbranding-tool: m.tools.other\npermission: other\n");
+      // An unsaved bench is never replaced by its older file.
+      assertThrows(IllegalStateException.class, loaded::reload);
+      store.verify(net.tfminecraft.woodworking.database.StationStore::loadAll, never());
+      store.when(() -> net.tfminecraft.woodworking.database.StationStore.saveAll(any())).thenReturn(true);
       assertThrows(IllegalStateException.class, loaded::reload);
       assertEquals(used, List.of(Cache.station, Cache.brandingTool, Cache.permission));
       Files.writeString(settings, before);
@@ -292,7 +296,8 @@ class LoadersCommandsTest extends TestSupport {
   void lifecycleLoadsReloadsAndFlushes() throws Exception {
     for (String name : List.of("TLibs", "MMOItems", "MythicLib", "ItemsAdder"))
       MockBukkit.createMockPlugin(name);
-    try (var managers = mockConstruction(StationManager.class)) {
+    try (var managers = mockConstruction(StationManager.class,
+        (made, context) -> when(made.flush(anyBoolean())).thenReturn(true))) {
       var loaded = MockBukkit.load(Woodworking.class);
       assertSame(loaded, Woodworking.plugin);
       assertNotNull(loaded.getCommand("woodworking").getExecutor());

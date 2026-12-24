@@ -143,9 +143,13 @@ class StationManagerTest extends TestSupport {
       manager.flush(false);
       store.verify(() -> StationStore.saveAll(any()), never());
       manager.markDirty();
-      manager.flush(false);
-      manager.flush(true);
-      store.verify(() -> StationStore.saveAll(any()), times(2));
+      // A failed save stays due.
+      assertFalse(manager.flush(false));
+      store.when(() -> StationStore.saveAll(any())).thenReturn(true);
+      assertTrue(manager.flush(false));
+      assertTrue(manager.flush(false));
+      assertTrue(manager.flush(true));
+      store.verify(() -> StationStore.saveAll(any()), times(3));
       store.when(StationStore::loadAll).thenReturn(List.of(s));
       manager.clear();
       manager.loadPersisted();

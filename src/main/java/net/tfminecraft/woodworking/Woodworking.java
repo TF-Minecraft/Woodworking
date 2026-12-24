@@ -78,7 +78,10 @@ public class Woodworking extends JavaPlugin {
      */
     public void reload() {
         Texts.reload();
-        stations.flush(true);
+        // The benches are read back from disk below, so an unsaved one would lose its newest work.
+        if (!stations.flush(true)) {
+            throw new IllegalStateException("Reload stopped: the benches could not be saved");
+        }
         List<Runnable> previous = List.of(remember(HitTypeLoader.get()), remember(HitLoader.get()),
                 remember(MaterialLoader.get()), remember(MaterialTypeLoader.get()), remember(CategoryLoader.get()),
                 remember(ProjectLoader.get()), remember(QualityLoader.get()));

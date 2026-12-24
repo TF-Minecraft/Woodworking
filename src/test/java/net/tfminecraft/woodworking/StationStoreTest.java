@@ -150,7 +150,7 @@ class StationStoreTest extends TestSupport {
     var p = project();
     var loc = new Location(server.addSimpleWorld("world"), 1, 2, 3);
     Files.createDirectories(StationStore.fileFor(loc).toPath());
-    StationStore.saveAll(List.of(new WoodStation(loc, p)));
+    assertFalse(StationStore.saveAll(List.of(new WoodStation(loc, p))));
     Files.delete(StationStore.fileFor(loc).toPath());
     Files.delete(StationStore.folder().toPath());
     Files.writeString(StationStore.folder().toPath(), "not a directory");
@@ -218,7 +218,7 @@ class StationStoreTest extends TestSupport {
     StationStore.loadAll();
     try (var fs = mockStatic(Files.class, CALLS_REAL_METHODS)) {
       fs.when(() -> Files.move(eq(file), any(Path.class))).thenThrow(new IOException("blocked"));
-      StationStore.saveAll(List.of(s));
+      assertFalse(StationStore.saveAll(List.of(s)));
       assertEquals("{broken", Files.readString(file));
     }
     StationStore.saveAll(List.of(s));
@@ -240,7 +240,7 @@ class StationStoreTest extends TestSupport {
       store.when(() -> StationStore.fileFor(loc)).thenReturn(fail);
       store.when(StationStore::folder).thenReturn(folder);
       StationStore.delete(loc);
-      StationStore.saveAll(null);
+      assertFalse(StationStore.saveAll(null));
       verify(fail, times(2)).delete();
     }
     try (var output =
@@ -263,5 +263,55 @@ class StationStoreTest extends TestSupport {
     Files.createDirectory(StationStore.folder().toPath().resolve("nested"));
     Files.writeString(StationStore.folder().toPath().resolve("ignore.txt"), "text");
     assertTrue(StationStore.loadAll().isEmpty());
+  }
+
+  @Test
+  void aFullDiskKeepsTheOldFileAndTheNextSaveCatchesUp() throws Exception {
+    org.junit.jupiter.api.Assumptions.assumeTrue(Files.exists(Path.of("/dev/full")));
+    var station = new WoodStation(new Location(server.addSimpleWorld("world"), 1, 2, 3), project());
+    assertTrue(StationStore.saveAll(List.of(station)));
+    var stored = StationStore.fileFor(station.getLoc()).toPath();
+    var before = Files.readString(stored);
+    station.addMaterial(MaterialLoader.getByString("oak"), item(Material.OAK_LOG));
+    // Every write to /dev/full fails with "No space left on device".
+    Files.createSymbolicLink(stored.resolveSibling(stored.getFileName() + ".tmp"), Path.of("/dev/full"));
+    assertFalse(StationStore.saveAll(List.of(station)));
+    assertEquals(before, Files.readString(stored));
+    try (var files = Files.list(stored.getParent())) {
+      assertEquals(List.of(stored), files.toList());
+    }
+    assertTrue(StationStore.saveAll(List.of(station)));
+    assertNotEquals(before, Files.readString(stored));
+  }
+
+  @Test
+  void unchangedBenchesAreNotWrittenAgain() throws Exception {
+    var station = new WoodStation(new Location(server.addSimpleWorld("world"), 1, 2, 3), project());
+    StationStore.saveAll(List.of(station));
+    var stored = StationStore.fileFor(station.getLoc()).toPath();
+    var old = java.nio.file.attribute.FileTime.fromMillis(1_000_000);
+    Files.setLastModifiedTime(stored, old);
+    assertTrue(StationStore.saveAll(List.of(station)));
+    assertEquals(old, Files.getLastModifiedTime(stored));
+  }
+
+  @Test
+  void benchesStayUntouchedWhileNoHitsOrMaterialsAreLoaded() throws Exception {
+    var station = new WoodStation(new Location(server.addSimpleWorld("world"), 1, 2, 3), project());
+    station.addMaterial(MaterialLoader.getByString("oak"), item(Material.OAK_LOG));
+    station.hit(HitLoader.getByString("cut"));
+    StationStore.saveAll(List.of(station));
+    var stored = StationStore.fileFor(station.getLoc()).toPath();
+    var saved = Files.readString(stored);
+    for (Map<String, ?> registry : List.of(HitLoader.get(), MaterialLoader.get())) {
+      registry.clear();
+      assertTrue(StationStore.loadAll().isEmpty());
+      assertTrue(StationStore.saveAll(List.of()));
+      assertEquals(saved, Files.readString(stored));
+      project();
+    }
+    var loaded = StationStore.loadAll();
+    assertEquals(1, loaded.size());
+    assertEquals(StationFeedback.SUCCESS, loaded.getFirst().canFinish());
   }
 }
