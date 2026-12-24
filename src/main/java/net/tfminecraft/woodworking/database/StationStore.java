@@ -125,7 +125,8 @@ public final class StationStore {
         File[] files = dir.listFiles();
         if (files == null) throw new IllegalStateException("Could not read the saved benches in " + dir);
         for (File file : files) {
-            if (!file.isFile() || !file.getName().endsWith(".json")) continue;
+            // Not isFile(): that is also false for a file in a folder without access, which must be kept, not forgotten.
+            if (file.isDirectory() || !file.getName().endsWith(".json")) continue;
             WoodStation station = loadFile(file);
             if (station != null) out.add(station);
             else rejected.add(file.toPath().toAbsolutePath());

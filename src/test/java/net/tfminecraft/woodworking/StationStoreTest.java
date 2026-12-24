@@ -314,4 +314,25 @@ class StationStoreTest extends TestSupport {
     assertEquals(1, loaded.size());
     assertEquals(StationFeedback.SUCCESS, loaded.getFirst().canFinish());
   }
+
+  @Test
+  void aFolderWithoutAccessToItsFilesKeepsThemForLater() throws Exception {
+    org.junit.jupiter.api.Assumptions.assumeTrue(Files.exists(Path.of("/dev/full")));
+    var station = new WoodStation(new Location(server.addSimpleWorld("world"), 1, 2, 3), project());
+    StationStore.saveAll(List.of(station));
+    var stored = StationStore.fileFor(station.getLoc()).toPath();
+    var dir = stored.getParent();
+    var saved = Files.readString(stored);
+    var permissions = Files.getPosixFilePermissions(dir);
+    try {
+      // The names can still be listed, the files behind them cannot be reached.
+      Files.setPosixFilePermissions(
+          dir, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+      assertTrue(StationStore.loadAll().isEmpty());
+    } finally {
+      Files.setPosixFilePermissions(dir, permissions);
+    }
+    assertTrue(StationStore.saveAll(List.of()));
+    assertEquals(saved, Files.readString(stored));
+  }
 }
